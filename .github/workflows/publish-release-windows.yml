@@ -16,6 +16,7 @@ jobs:
     env:
       CARGO_TARGET_DIR: D:\t
       CMAKE_GENERATOR: Ninja
+      VULKAN_SDK_VERSION: "1.4.363.1"
     steps:
       - name: Checkout public repository
         uses: actions/checkout@v4
@@ -56,15 +57,17 @@ jobs:
       - name: Cache Rust build
         uses: Swatinem/rust-cache@v2
         with:
+          key: vulkan-${{ env.VULKAN_SDK_VERSION }}
           workspaces: private-repo/src-tauri -> ${{ steps.cargo-target.outputs.rel }}
 
       - name: setup Vulkan SDK (for Local AI GPU backend)
         shell: pwsh
         run: |
-          $sdkRoot = "C:\VulkanSDK\1.3.296.0"
-          $installer = Join-Path $env:RUNNER_TEMP "VulkanSDK-1.3.296.0-Installer.exe"
+          $sdkVersion = $env:VULKAN_SDK_VERSION
+          $sdkRoot = "C:\VulkanSDK\$sdkVersion"
+          $installer = Join-Path $env:RUNNER_TEMP "vulkansdk-windows-X64-$sdkVersion.exe"
           if (-not (Test-Path (Join-Path $sdkRoot "Bin\glslc.exe"))) {
-            curl.exe -fSL --retry 3 --retry-delay 5 "https://sdk.lunarg.com/sdk/download/1.3.296.0/windows/VulkanSDK-1.3.296.0-Installer.exe" -o $installer
+            curl.exe -fSL --retry 3 --retry-delay 5 "https://sdk.lunarg.com/sdk/download/$sdkVersion/windows/vulkansdk-windows-X64-$sdkVersion.exe" -o $installer
             if ($LASTEXITCODE -ne 0) {
               throw "Failed to download Vulkan SDK installer (exit $LASTEXITCODE)"
             }
@@ -93,9 +96,13 @@ jobs:
       - name: Install SPIRV-Headers (CMake config required by ggml-vulkan)
         shell: pwsh
         run: |
+          if (Test-Path (Join-Path $env:VULKAN_SDK "Lib\cmake\SPIRV-Headers\SPIRV-HeadersConfig.cmake")) {
+            Write-Host "SPIRV-Headers CMake config already provided by Vulkan SDK at $env:VULKAN_SDK"
+            return
+          }
           $src = Join-Path $env:RUNNER_TEMP "SPIRV-Headers"
           $prefix = "C:\SPIRV-Headers"
-          git clone --depth 1 --branch vulkan-sdk-1.4.313.0 https://github.com/KhronosGroup/SPIRV-Headers.git $src
+          git clone --depth 1 --branch vulkan-sdk-1.4.363.0 https://github.com/KhronosGroup/SPIRV-Headers.git $src
           if ($LASTEXITCODE -ne 0) { throw "Failed to clone SPIRV-Headers" }
           cmake -S $src -B "$src\build" -DCMAKE_INSTALL_PREFIX="$prefix" -DSPIRV_HEADERS_ENABLE_TESTS=OFF
           if ($LASTEXITCODE -ne 0) { throw "SPIRV-Headers configure failed" }
